@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+out/
+work/
+selftest-out/
+.env
