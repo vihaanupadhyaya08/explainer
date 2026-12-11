@@ -45,6 +45,15 @@ def _scene_clip(v: Visual, dur: float, idx: int, out: str) -> None:
               f"setsar=1,{GRADE},format=yuv420p")
         run_cmd(FFMPEG + ["-i", v.path, "-vf", vf] + _encode_opts(dur) + [out])
         return
+    if v.kind == "image_fit":  # landscape photo: sharp copy on top of a blurred, zoomed copy of itself
+        z = f"1+0.12*on/{frames}" if idx % 2 == 0 else f"1.12-0.12*on/{frames}"
+        fc = (f"[0:v]split[a][b];"
+              f"[a]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},boxblur=40:6,eq=brightness=-0.15[bg];"
+              f"[b]scale={W}:-2[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,"
+              f"scale={W * 2}:{H * 2},zoompan=z='{z}':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':d={frames}:s={W}x{H}:fps={FPS},"
+              f"setsar=1,{GRADE},format=yuv420p[v]")
+        run_cmd(FFMPEG + ["-i", v.path, "-filter_complex", fc, "-map", "[v]"] + _encode_opts(dur) + [out])
+        return
     c0, c1 = PALETTES[v.seed % len(PALETTES)]
     try:
         src = (f"gradients=s={W}x{H}:r={FPS}:d={dur:.3f}:c0={c0}:c1={c1}:x0=0:y0=0:x1={W}:y1={H}"
