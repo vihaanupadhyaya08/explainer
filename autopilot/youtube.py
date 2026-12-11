@@ -18,7 +18,7 @@ class YouTubeError(RuntimeError):
     pass
 
 
-def build_metadata(script: dict, s: Settings) -> dict:
+def build_metadata(script: dict, s: Settings, credits: list[str] | None = None) -> dict:
     title = script["title"].strip()
     if "#shorts" not in title.lower() and len(title) + 8 <= 100:
         title += " #Shorts"
@@ -28,6 +28,8 @@ def build_metadata(script: dict, s: Settings) -> dict:
     parts = [script["description"].strip(), " ".join(hashtags)]
     if s.ai_disclosure:
         parts.append(s.ai_disclosure)
+    if credits:
+        parts.append("Image credits:\n" + "\n".join(credits[:8]))
     description = "\n\n".join(p for p in parts if p)[:4900]
 
     tags, total = [], 0
