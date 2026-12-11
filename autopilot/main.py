@@ -27,7 +27,9 @@ def build_video(s: config.Settings, script: dict, workdir: str, out_path: str) -
         visual = vp.get(sc, i, audio.duration)
         assets.append(SceneAssets(audio, visual, sc.get("label", "")))
         log.info("scene %d/%d ready: %.1fs via %s", i + 1, n, audio.duration, audio.provider)
-    return render(assets, workdir, out_path, s)
+    info = render(assets, workdir, out_path, s)
+    info["credits"] = list(dict.fromkeys(a.visual.credit for a in assets if a.visual.credit))
+    return info
 
 
 def _summary(lines: list[str]) -> None:
@@ -82,7 +84,7 @@ def main(argv: list[str] | None = None) -> int:
     os.makedirs(s.out_dir, exist_ok=True)
     out_path = os.path.join(s.out_dir, "short.mp4")
     info = build_video(s, script, s.work_dir, out_path)
-    meta = youtube.build_metadata(script, s)
+    meta = youtube.build_metadata(script, s, info.get("credits"))
     with open(os.path.join(s.out_dir, "metadata.json"), "w", encoding="utf-8") as f:
         json.dump({"topic": topic, "script": script, "youtube": meta, "video": info}, f, indent=2, ensure_ascii=False)
 
