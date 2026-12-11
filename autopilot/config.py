@@ -23,6 +23,13 @@ def env_int(name: str, default: int) -> int:
         return default
 
 
+def env_float(name: str, default: float) -> float:
+    try:
+        return float(env(name, str(default)))
+    except ValueError:
+        return default
+
+
 def env_bool(name: str, default: bool = False) -> bool:
     v = env(name, "")
     if not v:
@@ -81,9 +88,23 @@ class Settings:
     groq_model: str = "llama-3.3-70b-versatile"
     pexels_key: str = ""
     pollinations_key: str = ""
+    pixabay_key: str = ""
     yt_client_id: str = ""
     yt_client_secret: str = ""
     yt_refresh_token: str = ""
+
+    # --- clipper (Drive video -> Shorts) ---
+    drive_url: str = ""
+    drive_music_url: str = ""
+    clips_per_run: int = 3
+    clip_min: int = 25
+    clip_max: int = 60
+    music_volume: float = 0.10
+    whisper_model: str = "base"
+    whisper_lang: str = ""
+    reframe: str = "blur"  # blur = whole frame over blurred backdrop | crop = fill the screen
+    max_clips_per_source: int = 12
+    clip_disclosure: str = "Highlight clip, auto-selected and captioned."
 
     # --- paths ---
     out_dir: str = "out"
@@ -131,9 +152,21 @@ def load() -> Settings:
         groq_model=env("GROQ_MODEL", "llama-3.3-70b-versatile"),
         pexels_key=env("PEXELS_API_KEY"),
         pollinations_key=env("POLLINATIONS_API_KEY"),
+        pixabay_key=env("PIXABAY_API_KEY"),
         yt_client_id=env("YT_CLIENT_ID"),
         yt_client_secret=env("YT_CLIENT_SECRET"),
         yt_refresh_token=env("YT_REFRESH_TOKEN"),
+        drive_url=env("DRIVE_URL"),
+        drive_music_url=env("DRIVE_MUSIC_URL"),
+        clips_per_run=max(1, env_int("CLIPS_PER_RUN", 3)),
+        clip_min=env_int("CLIP_MIN_SECONDS", 25),
+        clip_max=env_int("CLIP_MAX_SECONDS", 60),
+        music_volume=env_float("MUSIC_VOLUME", 0.10),
+        whisper_model=env("WHISPER_MODEL", "base"),
+        whisper_lang=env("WHISPER_LANG", ""),
+        reframe=env("REFRAME", "blur").lower(),
+        max_clips_per_source=env_int("MAX_CLIPS_PER_SOURCE", 12),
+        clip_disclosure=env("CLIP_DISCLOSURE", "Highlight clip, auto-selected and captioned."),
         out_dir=env("OUT_DIR", "out"),
         work_dir=env("WORK_DIR", "work"),
         **kwargs,
