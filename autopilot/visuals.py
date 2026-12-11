@@ -1,8 +1,10 @@
 """Visuals per scene: Pexels portrait video -> Pexels photo (Ken Burns) -> animated gradient."""
 from __future__ import annotations
 
+import html
 import os
 import random
+import re
 import time
 import urllib.parse
 from dataclasses import dataclass
@@ -17,6 +19,7 @@ class Visual:
     path: str | None
     seed: int = 0
     note: str = ""
+    credit: str = ""
 
 
 STYLE = ("cinematic educational illustration, highly detailed, dramatic lighting, rich colours, "
@@ -38,11 +41,22 @@ class VisualProvider:
         prov = self.s.visuals_provider
         if prov == "test":
             return self._test_asset(idx)
-        if prov != "pexels":
+        if prov not in ("pexels", "auto"):
             return Visual("gradient", None, seed=idx)
-        order = ["stock", "ai"] if self.s.visual_style == "stock" else ["ai", "stock"]
+        steps = {
+            "ai": lambda: self._ai(scene, idx),
+            "stock": lambda: self._stock(scene["visual"], idx),
+            "pixabay": lambda: self._pixabay(scene["visual"], idx),
+            "commons": lambda: self._commons(scene["visual"], scene.get("image_prompt", ""), idx),
+        }
+        order = (["stock", "pixabay", "commons", "ai"] if self.s.visual_style == "stock"
+                 else ["ai", "stock", "pixabay", "commons"])
         for step in order:
-            v = self._ai(scene, idx) if step == "ai" else self._stock(scene["visual"], idx)
+            try:
+                v = steps[step]()
+            except Exception as e:  # noqa: BLE001
+                log.warning("visual source %s crashed: %s", step, str(e)[:160])
+                v = None
             if v:
                 return v
         log.warning("scene %d visual: every source failed, using gradient", idx + 1)
@@ -95,6 +109,64 @@ class VisualProvider:
                     return Visual("image", dest, note="ai")
                 except Exception as e:  # noqa: BLE001
                     log.warning("AI image attempt failed (%s): %s", url.split("/")[2], str(e)[:140])
+        return None
+
+    # ------------------------------------------------------------------ Pixabay (optional key)
+    def _pixabay(self, query: str, idx: int) -> Visual | None:
+        key = self.s.pixabay_key
+        if not key:
+            return None
+        words = query.split()
+        for q in dict.fromkeys([query, " ".join(words[:2]), words[-1] if words else query]):
+            r = http("GET", "https://pixabay.com/api/",
+                     params={"key": key, "q": q, "image_type": "photo", "orientation": "vertical",
+                             "per_page": 20, "safesearch": "true", "min_height": 1200}).json()
+            hits = [h for h in r.get("hits", []) if h["id"] not in self.used_photos]
+            if not hits:
+                continue
+            h = random.choice(hits[:8])
+            dest = os.path.join(self.workdir, f"pix{idx:02d}.jpg")
+            download(h.get("largeImageURL") or h["webformatURL"], dest, max_mb=20)
+            self.used_photos.add(h["id"])
+            log.info("scene %d visual: Pixabay photo '%s'", idx + 1, q)
+            return Visual("image", dest, note=f"pixabay:{h['id']}")
+        return None
+
+    # ------------------------------------------------------------------ Wikimedia Commons (no key)
+    def _commons(self, query: str, prompt: str, idx: int) -> Visual | None:
+        words = query.split()
+        for q in dict.fromkeys([query, " ".join(words[:2]), words[-1] if words else query]):
+            r = http("GET", "https://commons.wikimedia.org/w/api.php", params={
+                "action": "query", "generator": "search", "gsrsearch": f"{q} filetype:bitmap",
+                "gsrnamespace": 6, "gsrlimit": 25, "prop": "imageinfo",
+                "iiprop": "url|size|mime|extmetadata", "iiurlwidth": 1600, "format": "json", "utf8": 1,
+            }).json()
+            pages = list((r.get("query") or {}).get("pages", {}).values())
+            good = []
+            for pg in pages:
+                ii = (pg.get("imageinfo") or [{}])[0]
+                meta = ii.get("extmetadata") or {}
+                lic = (meta.get("LicenseShortName") or {}).get("value", "")
+                if ii.get("mime") not in ("image/jpeg", "image/png") or not ii.get("thumburl"):
+                    continue
+                if min(ii.get("width", 0), ii.get("height", 0)) < 700:
+                    continue
+                if not re.match(r"(public domain|pd|cc0|cc by(-sa)? )", lic.lower() + " ") or "nc" in lic.lower() or "nd" in lic.lower().split():
+                    continue
+                if pg["pageid"] in self.used_photos:
+                    continue
+                good.append((pg, ii, lic, meta))
+            if not good:
+                continue
+            pg, ii, lic, meta = random.choice(good[:8])
+            dest = os.path.join(self.workdir, f"commons{idx:02d}.jpg")
+            download(ii["thumburl"], dest, max_mb=15)
+            self.used_photos.add(pg["pageid"])
+            artist = html.unescape(re.sub(r"<[^>]+>", "", (meta.get("Artist") or {}).get("value", ""))).strip()[:60]
+            credit = f'"{pg["title"].replace("File:", "")[:60]}" {("by " + artist) if artist else ""} ({lic}) via Wikimedia Commons'.replace("  ", " ")
+            landscape = ii.get("width", 1) > ii.get("height", 1) * 0.9
+            log.info("scene %d visual: Commons image '%s'", idx + 1, q)
+            return Visual("image_fit" if landscape else "image", dest, note="commons", credit=credit)
         return None
 
     # ------------------------------------------------------------------ pexels
@@ -157,7 +229,8 @@ class VisualProvider:
             return Visual("video", dest)
         if k == 1:
             dest = os.path.join(self.workdir, f"test{idx:02d}.png")
+            land = idx % 2 == 1
             run_cmd(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
-                     "testsrc2=s=1200x1600:d=1", "-frames:v", "1", dest])
-            return Visual("image", dest)
+                     "testsrc2=s=1600x900:d=1" if land else "testsrc2=s=1200x1600:d=1", "-frames:v", "1", dest])
+            return Visual("image_fit" if land else "image", dest, credit="test credit" if land else "")
         return Visual("gradient", None, seed=idx)
