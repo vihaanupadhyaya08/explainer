@@ -1,3 +1,0 @@
-requests>=2.31
-edge-tts>=7.0.0
-gTTS>=2.5.1
